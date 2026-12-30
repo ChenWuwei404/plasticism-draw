@@ -180,11 +180,14 @@ impl<S: 'static> App<S> {
     ///
     /// # Platform support
     ///
-    /// Per-pixel alpha is a presentation feature, so it depends on the adapter.
-    /// On Windows the DX12 and OpenGL backends only expose opaque surfaces, so
-    /// this asks for an adapter that reports premultiplied-alpha support (in
-    /// practice Vulkan). If no adapter can do it, the window is created opaque
-    /// and a warning is printed once.
+    /// On Windows the window is presented through a DX12 DirectComposition
+    /// swapchain without a redirection bitmap, which requires a D3D12-capable
+    /// adapter; if no adapter can present premultiplied alpha, the window is
+    /// created opaque and a warning is printed once.
+    ///
+    /// On other platforms this asks for an adapter that reports premultiplied
+    /// alpha support. If there is none, the window stays opaque and a warning
+    /// is printed.
     ///
     /// Transparent windows still receive input in their transparent areas. Use
     /// [`Window::set_cursor_hittest`](winit::window::Window::set_cursor_hittest)
@@ -689,8 +692,15 @@ impl State {
         // transitions and the system shadow remain available. A transparent
         // window must not ask for it: the shadow follows the rectangular frame
         // and would outline the invisible parts of the window.
+        //
+        // A transparent window is presented through a DirectComposition
+        // swapchain. It needs a window without a DWM redirection bitmap:
+        // otherwise DWM blends the swapchain against that surface (plain white)
+        // instead of the desktop.
         #[cfg(target_os = "windows")]
-        let attributes = if app.frameless && !app.transparent {
+        let attributes = if app.transparent {
+            attributes.with_no_redirection_bitmap(true)
+        } else if app.frameless {
             attributes.with_undecorated_shadow(true)
         } else {
             attributes
@@ -702,11 +712,30 @@ impl State {
                 .context("failed to create the application window")?,
         );
 
+        // On Windows a transparent window is presented through a
+        // DirectComposition swapchain: DX12 creates the swapchain for a
+        // composition visual, which DWM composites against the desktop. The
+        // older HWND swapchain plus DWM blur-behind route no longer produces
+        // per-pixel alpha on current Windows builds, and DX12 only exposes
+        // premultiplied alpha in this composition mode.
+        #[cfg(target_os = "windows")]
+        let (backends, backend_options) = if app.transparent {
+            let mut options = wgpu::BackendOptions::default();
+            options.dx12.presentation_system = wgpu::Dx12SwapchainKind::DxgiFromVisual;
+            (wgpu::Backends::DX12, options)
+        } else {
+            (wgpu::Backends::PRIMARY, wgpu::BackendOptions::default())
+        };
+        #[cfg(not(target_os = "windows"))]
+        let (backends, backend_options) =
+            (wgpu::Backends::PRIMARY, wgpu::BackendOptions::default());
+
         // Let wgpu choose its default backend order. If a Vulkan swapchain
         // times out during interactive resizing, the render loop resets the
         // swapchain instead of forcing a different backend.
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::PRIMARY,
+            backends,
+            backend_options,
             ..wgpu::InstanceDescriptor::new_without_display_handle()
         });
         let surface = instance

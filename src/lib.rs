@@ -72,11 +72,11 @@
 //! alpha of the [`App::background`] clear and of the painted colors, including
 //! [`Canvas::with_opacity`] groups. Antialiased edges and rounded corners fade
 //! into the desktop, and a hole is made by clipping or by an even-odd path,
-//! because source-over blending cannot erase pixels. Per-pixel alpha is a
-//! presentation feature: on Windows the DX12 and OpenGL backends do not expose
-//! it, so an adapter that can present premultiplied alpha (in practice Vulkan)
-//! is selected; without one the window stays opaque and a warning is printed.
-//! Transparent areas still receive input; see
+//! because source-over blending cannot erase pixels. On Windows a transparent
+//! window is presented through a DX12 DirectComposition swapchain without a
+//! redirection bitmap; if no adapter can present premultiplied alpha the window
+//! stays opaque and a warning is printed. Transparent areas still receive
+//! input; see
 //! [`Window::set_cursor_hittest`](winit::window::Window::set_cursor_hittest).
 //!
 //! Bitmaps can be loaded with [`Image`] and drawn scaled with
